@@ -67,6 +67,11 @@ continuously published line; use a `sha-*` image or digest for an exact build.
 
 ### Fixed
 
+- Use Samba and matching VFS modules from Debian trixie-backports to include
+  the upstream fix for relative paths in `streams_xattr` (Samba bug 16144).
+  Deleting a file with alternate streams in a subdirectory must not access
+  a same-named file in the share root. Added a regression test that verifies
+  deletion and preservation of the root file's data and streams.
 - Host-network discovery deployments no longer report healthy when Samba
   started before the selected LAN interface received its IPv4 address.
 - `Thumbs.db` is now covered by the veto-file rules in addition to

@@ -52,6 +52,7 @@ jobs:
               etc/services.d/smbd/run \
               etc/services.d/wsdd/run \
               etc/services.d/avahi/run \
+              tests/streams.sh \
               tests/smoke.sh
 
       - name: Lint Dockerfile

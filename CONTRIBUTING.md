@@ -44,7 +44,8 @@ sh -n \
   etc/samba-healthcheck \
   etc/services.d/smbd/run \
   etc/services.d/wsdd/run \
-  etc/services.d/avahi/run
+  etc/services.d/avahi/run \
+  tests/streams.sh
 bash -n tests/smoke.sh
 shellcheck \
   etc/cont-init.d/01-samba-init \
@@ -52,6 +53,7 @@ shellcheck \
   etc/services.d/smbd/run \
   etc/services.d/wsdd/run \
   etc/services.d/avahi/run \
+  tests/streams.sh \
   tests/smoke.sh
 hadolint --ignore DL3008 Dockerfile
 actionlint
@@ -100,8 +102,8 @@ bash tests/smoke.sh
 ```
 
 The full suite runs on amd64 in CI. The published arm64 child image receives
-the baseline network, authentication, and runtime checks with
-`SAMBA_SMOKE_SCOPE=minimal` under QEMU.
+the baseline network, authentication, alternate-stream deletion, and runtime
+checks with `SAMBA_SMOKE_SCOPE=minimal` under QEMU.
 
 Advanced smoke controls are intended for CI and focused local diagnosis:
 
@@ -109,7 +111,7 @@ Advanced smoke controls are intended for CI and focused local diagnosis:
 |---|---|---|
 | `SAMBA_TEST_IMAGE` | `local/samba:test` | Existing image to test; the suite retags it as `local/samba:test` |
 | `SAMBA_TEST_COMPOSE_FILE` | `docker-compose-test.yml` | Must define service `samba`, share `public`, password `test-password`, and a reachable Compose network |
-| `SAMBA_SMOKE_SCOPE` | `full` | `minimal` stops after baseline network and authentication checks |
+| `SAMBA_SMOKE_SCOPE` | `full` | `minimal` stops after baseline network, authentication, and alternate-stream deletion checks |
 
 The suite creates temporary containers, volumes, and directories and removes
 them on exit. Do not run it against a Docker context containing production

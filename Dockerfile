@@ -34,16 +34,26 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      samba \
-      samba-vfs-modules \
-      smbclient \
+# Stable Samba 4.22 lacks the upstream streams_xattr relative-path fix
+# (Samba bug 16144). Select the maintained backport and its matching modules.
+RUN printf '%s\n' \
+      'Types: deb' \
+      'URIs: http://deb.debian.org/debian' \
+      'Suites: trixie-backports' \
+      'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+      > /etc/apt/sources.list.d/samba-backports.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
       iproute2 \
       wsdd2 \
       avahi-daemon \
       tzdata \
       gettext-base \
       ca-certificates \
+    && apt-get install -y --no-install-recommends -t trixie-backports \
+      samba \
+      samba-vfs-modules \
+      smbclient \
     && groupadd --system wsdd2 \
     && useradd --system --gid wsdd2 --home-dir /nonexistent --no-create-home \
        --shell /usr/sbin/nologin wsdd2 \

@@ -236,6 +236,9 @@ docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-service
 docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-services/avahi 2>&1 \
   | grep -q '^down' || fail "avahi should be disabled by default"
 
+log "Delete files with alternate streams"
+docker exec -i "${COMPOSE_CONTAINER}" sh < "${ROOT_DIR}/tests/streams.sh"
+
 docker compose -p "${COMPOSE_PROJECT}" -f "${COMPOSE_FILE}" down -v --remove-orphans
 
 if [ "${SMOKE_SCOPE}" = "minimal" ]; then

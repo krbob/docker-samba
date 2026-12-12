@@ -153,7 +153,7 @@ assert_log_contains() {
 
   output="$(docker logs "${name}" 2>&1)"
   printf '%s\n' "${output}"
-  printf '%s\n' "${output}" | grep -Eqi "${pattern}" \
+  grep -Eqi "${pattern}" <<< "${output}" \
     || fail "logs for ${name} did not match: ${pattern}"
 }
 
@@ -170,7 +170,7 @@ assert_vetoed() {
   set -e
   printf '%s\n' "${output}"
   [ "${rc}" -ne 0 ] || fail "vetoed file ${filename} was accepted"
-  printf '%s\n' "${output}" | grep -q "NT_STATUS_OBJECT_NAME_NOT_FOUND" \
+  grep -q "NT_STATUS_OBJECT_NAME_NOT_FOUND" <<< "${output}" \
     || fail "upload of ${filename} failed for an unexpected reason"
   docker exec "${name}" test ! -e "/share/${filename}" \
     || fail "vetoed file ${filename} exists in the share"
@@ -191,7 +191,7 @@ wait_healthy "${COMPOSE_CONTAINER}"
 
 healthcheck_definition="$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "${COMPOSE_CONTAINER}")"
 printf '%s\n' "${healthcheck_definition}"
-if printf '%s\n' "${healthcheck_definition}" | grep -Eq -- '--password|SAMBA_PASSWORD'; then
+if grep -Eq -- '--password|SAMBA_PASSWORD' <<< "${healthcheck_definition}"; then
   fail "healthcheck exposes the Samba password in argv"
 fi
 docker exec "${COMPOSE_CONTAINER}" test -f /run/samba/healthcheck.auth
@@ -200,7 +200,7 @@ auth_mode="$(docker exec "${COMPOSE_CONTAINER}" stat -c '%a' /run/samba/healthch
 
 output="$(docker exec "${COMPOSE_CONTAINER}" smbclient -N -L //127.0.0.1 2>&1)"
 printf '%s\n' "${output}"
-printf '%s\n' "${output}" | grep -q "public" || fail "share public was not listed"
+grep -q "public" <<< "${output}" || fail "share public was not listed"
 
 output="$(docker run --rm \
   --network "${COMPOSE_PROJECT}_default" \
@@ -208,7 +208,7 @@ output="$(docker run --rm \
   "${LOCAL_IMAGE}" \
   -U 'samba%test-password' //samba/public -c ls 2>&1)"
 printf '%s\n' "${output}"
-printf '%s\n' "${output}" | grep -Eq '^  \.|blocks of size' \
+grep -Eq '^  \.|blocks of size' <<< "${output}" \
   || fail "a client container could not access the share over the Compose network"
 
 docker exec "${COMPOSE_CONTAINER}" smbclient -U 'samba%test-password' //127.0.0.1/public \
@@ -228,13 +228,13 @@ guest_rc=$?
 set -e
 printf '%s\n' "${guest_output}"
 [ "${guest_rc}" -ne 0 ] || fail "guest access should be denied"
-printf '%s\n' "${guest_output}" | grep -Eqi 'NT_STATUS_ACCESS_DENIED|Access denied|tree connect failed' \
+grep -Eqi 'NT_STATUS_ACCESS_DENIED|Access denied|tree connect failed' <<< "${guest_output}" \
   || fail "guest denial returned an unexpected error"
 
-docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-services/wsdd 2>&1 \
-  | grep -q '^down' || fail "wsdd should be disabled by default"
-docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-services/avahi 2>&1 \
-  | grep -q '^down' || fail "avahi should be disabled by default"
+service_status="$(docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-services/wsdd 2>&1)"
+grep -q '^down' <<< "${service_status}" || fail "wsdd should be disabled by default"
+service_status="$(docker exec "${COMPOSE_CONTAINER}" /command/s6-svstat /var/run/s6/legacy-services/avahi 2>&1)"
+grep -q '^down' <<< "${service_status}" || fail "avahi should be disabled by default"
 
 log "Delete files with alternate streams"
 docker exec -i "${COMPOSE_CONTAINER}" sh < "${ROOT_DIR}/tests/streams.sh"
@@ -256,7 +256,7 @@ start_container hosts-allow \
 name="${LAST_CONTAINER}"
 wait_healthy "${name}"
 config="$(docker exec "${name}" testparm -s /etc/samba/smb.conf 2>/dev/null)"
-printf '%s\n' "${config}" | grep -Fq 'hosts allow = 127.0.0.0/8' \
+grep -Fq 'hosts allow = 127.0.0.0/8' <<< "${config}" \
   || fail "hosts allow was not rendered"
 docker exec "${name}" smbclient -U 'samba%test-password' //127.0.0.1/public -c ls 2>&1
 remove_container "${name}"
@@ -293,10 +293,10 @@ start_container discovery \
   -v "${volume}:/share"
 name="${LAST_CONTAINER}"
 wait_healthy "${name}"
-docker exec "${name}" /command/s6-svstat /var/run/s6/legacy-services/wsdd 2>&1 \
-  | grep -q '^up' || fail "wsdd did not start"
-docker exec "${name}" /command/s6-svstat /var/run/s6/legacy-services/avahi 2>&1 \
-  | grep -q '^up' || fail "avahi did not start"
+service_status="$(docker exec "${name}" /command/s6-svstat /var/run/s6/legacy-services/wsdd 2>&1)"
+grep -q '^up' <<< "${service_status}" || fail "wsdd did not start"
+service_status="$(docker exec "${name}" /command/s6-svstat /var/run/s6/legacy-services/avahi 2>&1)"
+grep -q '^up' <<< "${service_status}" || fail "avahi did not start"
 assert_log_contains "${name}" 'Starting wsdd2 -w -H testhost -N TESTHOST -G TESTWG'
 remove_container "${name}"
 remove_volume "${volume}"
@@ -374,8 +374,8 @@ start_container bind-interfaces \
 name="${LAST_CONTAINER}"
 wait_healthy "${name}"
 config="$(docker exec "${name}" testparm -s /etc/samba/smb.conf 2>/dev/null)"
-printf '%s\n' "${config}" | grep -Fq 'interfaces = lo' || fail "interfaces was not rendered"
-printf '%s\n' "${config}" | grep -Fq 'bind interfaces only = Yes' \
+grep -Fq 'interfaces = lo' <<< "${config}" || fail "interfaces was not rendered"
+grep -Fq 'bind interfaces only = Yes' <<< "${config}" \
   || fail "bind interfaces only was not enabled"
 remove_container "${name}"
 remove_volume "${volume}"
@@ -397,7 +397,8 @@ name="${LAST_CONTAINER}"
 sleep 2
 [ "$(docker inspect -f '{{.State.Status}}' "${name}")" = "running" ] \
   || fail "${name} exited instead of waiting for eth1"
-if docker top "${name}" -eo pid,cmd | grep -q 'smbd --foreground'; then
+processes="$(docker top "${name}" -eo pid,cmd)"
+if grep -q 'smbd --foreground' <<< "${processes}"; then
   fail "smbd started before eth1 acquired an address"
 fi
 assert_log_contains "${name}" 'Waiting up to 15s for eth1'
@@ -411,7 +412,7 @@ health_rc=$?
 set -e
 printf '%s\n' "${health_output}"
 [ "${health_rc}" -ne 0 ] || fail "healthcheck passed without the ready interface"
-printf '%s\n' "${health_output}" | grep -Fq "SAMBA_READY_INTERFACE 'eth1' has no global IPv4 address" \
+grep -Fq "SAMBA_READY_INTERFACE 'eth1' has no global IPv4 address" <<< "${health_output}" \
   || fail "healthcheck did not report the missing ready interface"
 remove_container "${name}"
 remove_volume "${volume}"
@@ -447,8 +448,8 @@ start_container symlinks \
 name="${LAST_CONTAINER}"
 wait_healthy "${name}"
 config="$(docker exec "${name}" testparm -s /etc/samba/smb.conf 2>/dev/null)"
-printf '%s\n' "${config}" | grep -Fq 'wide links = Yes' || fail "wide links was not enabled"
-printf '%s\n' "${config}" | grep -Fq 'smb1 unix extensions = No' \
+grep -Fq 'wide links = Yes' <<< "${config}" || fail "wide links was not enabled"
+grep -Fq 'smb1 unix extensions = No' <<< "${config}" \
   || fail "SMB1 unix extensions were not disabled"
 docker exec "${name}" sh -c \
   'printf "%s\n" linked-target > /tmp/outside-share.txt && ln -s /tmp/outside-share.txt /share/outside-link.txt'
@@ -496,8 +497,7 @@ readonly_rc=$?
 set -e
 printf '%s\n' "${readonly_output}"
 [ "${readonly_rc}" -ne 0 ] || fail "read-only share accepted a write"
-printf '%s\n' "${readonly_output}" \
-  | grep -Eqi 'NT_STATUS_ACCESS_DENIED|Access denied|NT_STATUS_MEDIA_WRITE_PROTECTED' \
+grep -Eqi 'NT_STATUS_ACCESS_DENIED|Access denied|NT_STATUS_MEDIA_WRITE_PROTECTED' <<< "${readonly_output}" \
   || fail "read-only write returned an unexpected error"
 remove_container "${name}"
 remove_volume "${volume}"

@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/krbob/docker-samba/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/krbob/docker-samba/actions/workflows/ci.yml)
 [![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fkrbob%2Fsamba-2496ED?logo=github)](https://github.com/krbob/docker-samba/pkgs/container/samba)
+[![Samba version in latest](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkrbob%2Fdocker-samba%2Fbadges%2Fsamba.json)](https://github.com/krbob/docker-samba/pkgs/container/samba)
 
 A secure-by-default Samba SMB2/SMB3 file server for one share and one user.
 Password authentication is the default; guest access and LAN discovery are

@@ -341,6 +341,50 @@ jobs:
             fi
           done
 
+  samba-badge:
+    name: Update the Samba version badge
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Publish the installed versions from the latest public image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code origin refs/heads/badges >/dev/null; then
+            git fetch --depth=1 origin refs/heads/badges
+            git switch --detach FETCH_HEAD
+          else
+            test "$?" -eq 2
+            git switch --orphan badges
+          fi
+
+          image="ghcr.io/$(printf %s "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/samba:latest"
+          docker buildx imagetools inspect "$image" --format '{{json .SBOM}}' |
+            jq -e '
+              def samba($platform):
+                [.[$platform].SPDX.packages[] | select(.name == "samba") | .versionInfo]
+                | unique
+                | if length == 1 then .[0] else error("Missing or ambiguous Samba version for " + $platform) end
+                | sub("^[0-9]+:"; "") | sub("-[^-]+$"; "")
+                | sub("^.*\\+really"; "") | sub("\\+dfsg.*$"; "");
+              samba("linux/amd64") as $amd | samba("linux/arm64") as $arm
+              | {schemaVersion: 1, label: "Samba", color: "0078D4",
+                 message: (if $amd == $arm then $amd else "amd64 \($amd) | arm64 \($arm)" end)}
+            ' > samba.json
+          git add -- samba.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Update the Samba version badge'
+          git push origin HEAD:refs/heads/badges
+
   test:
     name: ci-required
     if: ${{ always() }}

@@ -1,7 +1,44 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>krbob/renovate-config:continuous"],
+  "packageRules": [
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["debian"],
+      "matchUpdateTypes": ["major"],
+      "branchTopic": "debian-major",
+      "rebaseWhen": "behind-base-branch"
+    },
+    {
+      "matchDatasources": ["custom.samba"],
+      "branchTopic": "samba-deb",
+      "rebaseWhen": "behind-base-branch"
+    }
+  ],
+  "customDatasources": {
+    "samba": {
+      "format": "plain",
+      "defaultRegistryUrlTemplate": "https://qa.debian.org/madison.php?package=samba&table=debian&s={{packageName}},{{packageName}}-updates,{{packageName}}-security,{{packageName}}-backports&a=source&text=on",
+      "transformTemplates": [
+        "{'releases': [releases[$contains(version, '|')].{'version': $trim($split(version, '|')[1])}]}"
+      ]
+    }
+  },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Rebuild when Samba changes in the base image's Debian release",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStringsStrategy": "combination",
+      "matchStrings": [
+        "FROM debian:(?<major>\\d+)[.@-]",
+        "ARG SAMBA_VERSION=(?<currentValue>\\S+)"
+      ],
+      "packageNameTemplate": "{{lookup (toObject '13' 'trixie' '14' 'forky') major}}",
+      "depNameTemplate": "samba",
+      "datasourceTemplate": "custom.samba",
+      "versioningTemplate": "deb"
+    },
     {
       "customType": "regex",
       "description": "Update s6-overlay releases",

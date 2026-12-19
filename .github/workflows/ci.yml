@@ -24,6 +24,45 @@ env:
   SHELLCHECK_IMAGE: koalaman/shellcheck:stable@sha256:c9a9cafadb136460fb5a362f6d111427486be1762adb3493d80a56a53c1cc00f
 
 jobs:
+  retry-updates:
+    name: Retry blocked Renovate updates
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+      issues: write
+    steps:
+      # Only read GitHub metadata. Never check out a PR with this token.
+      - name: Request fresh Renovate builds after a failed version check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          prs=$(gh api "$repo/pulls?state=open&base=main&per_page=100" --jq '
+            .[] | select(.user.login == "renovate[bot]" and .draft == false
+              and .head.repo.full_name == .base.repo.full_name
+              and (.head.ref == "renovate/debian-major" or .head.ref == "renovate/samba-deb"))
+            | [.number, .head.sha, .created_at] | @tsv')
+          while read -r number sha created; do
+            [ -n "$number" ] || continue
+            run=$(gh api "$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$sha&per_page=1" \
+              --jq '.workflow_runs[0] | select(.conclusion == "failure") | .id')
+            [ -n "$run" ] || continue
+            failed=$(gh api "$repo/actions/runs/$run/jobs" --jq '
+              .jobs[].steps[]? | select(.conclusion == "failure" and (.name | startswith("Check Samba version on"))) | .name')
+            [ -n "$failed" ] || continue
+            if (( $(date +%s) - $(date -d "$created" +%s) >= 30*86400 )); then
+              echo "::warning::PR #$number is over 30 days old and still blocked by the Samba version check."
+            fi
+            if ! gh api "$repo/labels/rebase" --silent 2>/dev/null; then
+              gh api "$repo/labels" -f name=rebase -f color=ededed --silent
+            fi
+            gh api "$repo/issues/$number/labels" -f 'labels[]=rebase' --silent
+          done <<< "$prs"
+
   quality:
     name: Static checks
     runs-on: ubuntu-latest
@@ -47,13 +86,19 @@ jobs:
             -v "$PWD:/mnt:ro" \
             -w /mnt \
             "$SHELLCHECK_IMAGE" \
+              build/samba.sh \
               etc/cont-init.d/01-samba-init \
               etc/samba-healthcheck \
               etc/services.d/smbd/run \
               etc/services.d/wsdd/run \
               etc/services.d/avahi/run \
+              tests/check-samba.sh \
+              tests/samba-version.sh \
               tests/streams.sh \
               tests/smoke.sh
+
+      - name: Test Samba version comparisons
+        run: sh tests/samba-version.sh --test
 
       - name: Lint Dockerfile
         run: |
@@ -91,6 +136,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -109,6 +156,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          no-cache-filters: runtime
           load: true
           tags: local/samba:test
           build-args: |
@@ -116,6 +164,11 @@ jobs:
             VCS_REF=${{ github.sha }}
           cache-from: type=gha,scope=samba-image-amd64
           cache-to: type=gha,mode=max,scope=samba-image-amd64,ignore-error=true
+
+      - name: Check Samba version on amd64
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: bash tests/check-samba.sh amd64 local/samba:test "$BASE"
 
       - name: Run Samba smoke tests
         run: bash tests/smoke.sh
@@ -125,6 +178,7 @@ jobs:
         with:
           context: .
           platforms: linux/arm64
+          no-cache-filters: runtime
           load: true
           tags: local/samba:arm64-test
           build-args: |
@@ -132,6 +186,11 @@ jobs:
             VCS_REF=${{ github.sha }}
           cache-from: type=gha,scope=samba-image-arm64
           cache-to: type=gha,mode=max,scope=samba-image-arm64,ignore-error=true
+
+      - name: Check Samba version on arm64
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: bash tests/check-samba.sh arm64 local/samba:arm64-test "$BASE"
 
       # This is intentionally last: smoke.sh retags the selected image as
       # local/samba:test for the fixed Compose test fixture.
@@ -153,6 +212,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
 
       - name: Set image references
         id: image
@@ -196,6 +257,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          no-cache-filters: runtime
           push: true
           sbom: true
           provenance: mode=max
@@ -232,6 +294,9 @@ jobs:
           docker tag "${IMAGE}@${amd64_digest}" local/samba:test
           test "$(docker image inspect -f '{{.Architecture}}' local/samba:test)" = "amd64"
 
+      - name: Check Samba version on amd64
+        run: bash tests/check-samba.sh amd64 local/samba:test HEAD^
+
       - name: Run Samba smoke tests against the candidate digest
         run: bash tests/smoke.sh
 
@@ -243,6 +308,9 @@ jobs:
           docker pull "${IMAGE}@${PLATFORM_DIGEST}"
           docker tag "${IMAGE}@${PLATFORM_DIGEST}" local/samba:arm64-test
           test "$(docker image inspect -f '{{.Architecture}}' local/samba:arm64-test)" = "arm64"
+
+      - name: Check Samba version on arm64
+        run: bash tests/check-samba.sh arm64 local/samba:arm64-test HEAD^
 
       # This runs after every amd64 assertion. smoke.sh retags its selected
       # arm64 image as local/samba:test, so no amd64-dependent step follows it.

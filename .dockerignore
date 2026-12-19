@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!build/samba.sh
 !smb.conf.template
 !etc/
 !etc/**

@@ -46,13 +46,19 @@ sh -n \
   etc/services.d/wsdd/run \
   etc/services.d/avahi/run \
   tests/streams.sh
+sh -n build/samba.sh
+sh -n tests/samba-version.sh
+bash -n tests/check-samba.sh
 bash -n tests/smoke.sh
 shellcheck \
+  build/samba.sh \
   etc/cont-init.d/01-samba-init \
   etc/samba-healthcheck \
   etc/services.d/smbd/run \
   etc/services.d/wsdd/run \
   etc/services.d/avahi/run \
+  tests/check-samba.sh \
+  tests/samba-version.sh \
   tests/streams.sh \
   tests/smoke.sh
 hadolint --ignore DL3008 Dockerfile
@@ -84,20 +90,47 @@ SAMBA_LAN_INTERFACE=eth0 SAMBA_LAN_NETWORK=192.0.2.0/24 \
 If a lint tool is not installed locally, its pinned container image and exact
 CI invocation are defined near the top of `.github/workflows/ci.yml`.
 
+## Samba updates
+
+`build/samba.sh` selects the backports suite from the base image's
+`VERSION_CODENAME`. APT uses the same priority for the regular release and
+backports when choosing Samba. An empty suite is valid. An index download
+failure stops the build.
+
+Renovate reads Samba source revisions from Debian QA's Madison service.
+The `SAMBA_VERSION` build argument triggers a rebuild when a new revision
+appears. APT can install a newer revision if the mirror has moved on.
+When adding support for a Debian major after 14, extend the major-to-codename
+mapping in `renovate.json` so Renovate queries the right suites.
+
+CI rebuilds the runtime stage without cache. A Samba update must reach both
+architectures. For a major Debian upgrade, CI also queries the previous base's
+current APT candidate per architecture and compares upstream versions without
+Debian packaging revisions. The same check runs before digest promotion.
+
+The weekly job requests a Renovate rebase by adding the `rebase` label to
+open `renovate/debian-major` or `renovate/samba-deb` PRs that failed the
+version check. After 30 days it also emits a workflow warning. Check the
+package versions in the failed step and the remaining support window for the
+old release. Other CI failures need separate investigation.
+
 ## Build and runtime tests
 
 Build the image that the smoke suite expects:
 
 ```sh
-docker build \
+docker build --no-cache-filter runtime \
   --build-arg IMAGE_VERSION=dev \
   --build-arg VCS_REF="$(git rev-parse HEAD)" \
   -t local/samba:test .
 ```
 
-Then run the complete smoke suite:
+Run the comparison tests, check the installed Samba package against the
+local `main` branch, then run the complete smoke suite.
 
 ```sh
+docker run --rm -i --entrypoint sh local/samba:test -s -- --test < tests/samba-version.sh
+bash tests/check-samba.sh "$(docker image inspect -f '{{.Architecture}}' local/samba:test)" local/samba:test main
 bash tests/smoke.sh
 ```
 

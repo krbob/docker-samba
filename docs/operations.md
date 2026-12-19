@@ -34,13 +34,18 @@ and does not apply those changes.
 The project currently publishes continuously from `main` and does not create
 versioned GitHub releases.
 
-The base OS is Debian trixie. Samba, its VFS modules, and the required matching
-libraries come from the official `trixie-backports` repository to include
-upstream file-server fixes. These packages follow Debian Backports maintenance
-rather than the stable Samba package line; security updates are provided by
-the backport maintainers on a [best-effort basis](https://backports.debian.org/FAQ/).
-Rebuilds resolve current packages; pin the resulting image digest for
-reproducible deployments.
+The image uses the newest Samba package available for its Debian release,
+including security updates and the matching backports repository. For example,
+Debian 13 uses `trixie-backports` even after Debian 14 becomes stable.
+If the new release has no Samba backport, APT uses the regular package.
+Backport maintainers provide security updates on a
+[best-effort basis](https://backports.debian.org/FAQ/).
+
+Renovate tracks Samba independently of the Debian image. CI checks the
+installed version on amd64 and arm64. A major Debian upgrade is blocked if
+either architecture would get an older upstream Samba release. Rebuilds can
+pick up newer packages, so pin the image digest for reproducible deployments.
+Check the version in a running service with `docker compose exec samba smbd --version`.
 
 - `latest` points to the newest validated main-branch image and is mutable;
 - `sha-<full-git-commit>` points to the validated image built from that source
@@ -168,8 +173,9 @@ Samba 4.22 has a relative-path bug in this module: while removing a stream
 from a file in a subdirectory, it can look up the same filename in the share
 root. In our regression test, a root file with different streams makes
 SMB deletion fail with `NT_STATUS_OBJECT_NAME_NOT_FOUND`, even for ASCII names.
-The image uses Samba and matching modules from Debian trixie-backports to
-include the [upstream fix for bug 16144](https://github.com/samba-team/samba/commit/2fc21d87fc88f094b79701e362372f02da98ce02).
+On Debian 13 the image gets the
+[upstream fix for bug 16144](https://github.com/samba-team/samba/commit/2fc21d87fc88f094b79701e362372f02da98ce02)
+from `trixie-backports`. CI tests the deletion behavior on both architectures.
 The fix was verified with Samba 4.25.3. Rebuild and recreate older containers;
 changing only `smb.conf` does not fix the module. Do not remove all extended
 attributes as a general workaround: they may hold Finder tags or other data.

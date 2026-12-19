@@ -50,6 +50,9 @@ continuously published line; use a `sha-*` image or digest for an exact build.
 
 ### Changed
 
+- Select the newest Samba available for the base Debian release, including
+  backports. Renovate tracks Samba updates separately. CI blocks a Debian
+  upgrade that would downgrade Samba on amd64 or arm64.
 - Configuration is rendered to a temporary file, checked with `testparm`, and
   installed atomically before Samba starts. User, password, and share mutations
   happen only after validation succeeds.

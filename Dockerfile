@@ -28,32 +28,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && tar -C /s6-root -Jxpf s6-overlay-noarch.tar.xz \
     && tar -C /s6-root -Jxpf "s6-overlay-${S6_ARCH}.tar.xz"
 
-FROM debian:13.8-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+FROM debian:13.8-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2
 
-# Stable Samba 4.22 lacks the upstream streams_xattr relative-path fix
-# (Samba bug 16144). Select the maintained backport and its matching modules.
-RUN printf '%s\n' \
-      'Types: deb' \
-      'URIs: http://deb.debian.org/debian' \
-      'Suites: trixie-backports' \
-      'Components: main' \
-      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
-      > /etc/apt/sources.list.d/samba-backports.sources \
-    && apt-get update && apt-get install -y --no-install-recommends \
+# Renovate changes this build input when Debian publishes a Samba update.
+# Older revisions can disappear from mirrors, so APT selects the newest one.
+ARG SAMBA_VERSION=2:4.25.4+dfsg-1~bpo13+1
+RUN --mount=type=bind,source=build/samba.sh,target=/tmp/samba.sh \
+    sh /tmp/samba.sh install \
       iproute2 \
       wsdd2 \
       avahi-daemon \
       tzdata \
       gettext-base \
       ca-certificates \
-    && apt-get install -y --no-install-recommends -t trixie-backports \
-      samba \
-      samba-vfs-modules \
-      smbclient \
     && groupadd --system wsdd2 \
     && useradd --system --gid wsdd2 --home-dir /nonexistent --no-create-home \
        --shell /usr/sbin/nologin wsdd2 \
